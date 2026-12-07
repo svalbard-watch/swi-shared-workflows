@@ -1,0 +1,90 @@
+name: Dependabot auto-merge
+
+# Reusable workflow, called by templates/stubs/dependabot-automerge.yml on Dependabot pull
+# requests. When the highest update in the pull request is a minor or patch version, the
+# polar-night-shift GitHub App approves it and enables auto-merge: GitHub then merges it once
+# every check the default-branch ruleset requires has passed. Major updates (or a grouped pull
+# request that contains one) are left for a human.
+#
+# The merge is made with the App token, not GITHUB_TOKEN, so it triggers the push workflows of
+# the default branch (release-please updates its release pull request).
+#
+# A pull request opened by Dependabot only sees Dependabot secrets: SWI_APP_PRIVATE_KEY must be
+# stored as an organisation Dependabot secret too (docs/runbooks/app-setup.md in swi-maintenance).
+
+on:
+  workflow_call:
+    inputs:
+      app-client-id:
+        description: Client ID of the polar-night-shift GitHub App (vars.SWI_APP_CLIENT_ID).
+        type: string
+        required: true
+      merge-method:
+        description: squash, merge or rebase; must be allowed by the repository's ruleset.
+        type: string
+        default: squash
+    secrets:
+      app-private-key:
+        description: Private key of the polar-night-shift GitHub App (SWI_APP_PRIVATE_KEY).
+        required: true
+
+permissions: {}
+
+jobs:
+  automerge:
+    name: Approve and auto-merge minor and patch updates
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Read the Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - name: Decide
+        id: decide
+        env:
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          DEPENDENCIES: ${{ steps.metadata.outputs.dependency-names }}
+          MERGE_METHOD: ${{ inputs.merge-method }}
+        run: |
+          case "$MERGE_METHOD" in
+            squash|merge|rebase) ;;
+            *) echo "::error::merge-method must be squash, merge or rebase, not '$MERGE_METHOD'"; exit 1 ;;
+          esac
+          case "$UPDATE_TYPE" in
+            version-update:semver-minor|version-update:semver-patch)
+              echo "merge=true" >> "$GITHUB_OUTPUT"
+              echo "Highest update is ${UPDATE_TYPE#version-update:semver-}: approving and enabling auto-merge for $DEPENDENCIES"
+              ;;
+            *)
+              echo "merge=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::Highest update is '${UPDATE_TYPE:-unknown}': left for a human review ($DEPENDENCIES)"
+              ;;
+          esac
+
+      - name: Get an App token for this repository
+        id: app
+        if: steps.decide.outputs.merge == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Approve and enable auto-merge
+        if: steps.decide.outputs.merge == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          MERGE_METHOD: ${{ inputs.merge-method }}
+        run: |
+          gh pr review --approve "$PR_URL" \
+            --body "Auto-approved: the highest update is ${UPDATE_TYPE#version-update:semver-}. It merges once the required checks pass."
+          gh pr merge --auto "--$MERGE_METHOD" "$PR_URL"
