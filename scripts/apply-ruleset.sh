@@ -7,7 +7,7 @@
 #   scripts/apply-ruleset.sh --apply repo1 repo2
 set -euo pipefail
 
-ORG="${ORG:-UNIS-Svalbard-Weather-Information}"
+ORG="${ORG:-svalbard-watch}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TEMPLATE="$HERE/../templates/rulesets/default-branch.json"
 NAME="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['name'])" "$TEMPLATE")"
