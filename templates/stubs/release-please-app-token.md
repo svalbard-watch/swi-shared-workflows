@@ -60,4 +60,5 @@ current rulesets allow `merge` and `squash`).
 - The org variable `SWI_APP_CLIENT_ID` and secret `SWI_APP_PRIVATE_KEY` exist, and the App is
   installed on the repository.
 - Private repositories (GitHub Free) have no auto-merge: keep change 1 only (CI on release pull
-  requests) and merge by hand.
+  requests) and merge by hand. Organisation secrets don't reach private repositories on Free,
+  so they need `SWI_APP_CLIENT_ID` / `SWI_APP_PRIVATE_KEY` as repository variable and secret.
