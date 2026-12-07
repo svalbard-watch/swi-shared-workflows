@@ -15,3 +15,20 @@ jobs:
     uses: ./.github/workflows/security.yml
     with:
       shared-ref: ${{ github.sha }}
+
+  scripts:
+    name: Script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # ruleset_merge.py decides what enroll-repo.sh writes to a repository's ruleset.
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Shellcheck
+        run: shellcheck scripts/*.sh
