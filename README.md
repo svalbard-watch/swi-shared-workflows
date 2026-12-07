@@ -10,10 +10,13 @@ Change a check here once instead of in every repository.
 | `.github/workflows/security.yml` | Reusable workflow: secret scan (gitleaks, full history), dependency audit (`pnpm audit`, `pip-audit` on `uv.lock`/`requirements.txt`), image build + Trivy scan, workflow lint (actionlint, zizmor). Each part skips itself when the repo has nothing to check. |
 | `.github/workflows/ci.yml` | This repository runs the same workflow on itself. |
 | `config/gitleaks.toml` | Shared gitleaks rules and the short list of reviewed allowances. |
+| `.github/workflows/dependabot-automerge.yml` | Reusable workflow: the `polar-night-shift` App approves Dependabot pull requests whose highest update is minor or patch and enables auto-merge. |
 | `templates/stubs/security.yml` | The ~15 line caller every repository copies unchanged. |
-| `templates/dependabot/` | `dependabot.yml` templates per stack (Dependabot has no org-level config). |
+| `templates/stubs/dependabot-automerge.yml` | Caller of the auto-merge workflow, for repositories enrolled in auto-merge. |
+| `templates/stubs/release-please-app-token.md`, `release-please.example.yml` | The two changes that give release pull requests CI and auto-merge after approval. |
+| `templates/dependabot/` | `dependabot.yml` templates per stack (Dependabot has no org-level config): one grouped pull request a week. |
 | `templates/rulesets/default-branch.json` | Default-branch ruleset for repositories without one. |
-| `scripts/apply-ruleset.sh` | Applies that ruleset to public repositories (dry run by default). |
+| `scripts/enroll-repo.sh` | Enrols public repositories in auto-merge: raises the default-branch ruleset to the bar and allows auto-merge (dry run by default). Uses `scripts/ruleset_merge.py`. |
 
 ## Using it in a repository
 
@@ -24,6 +27,18 @@ Change a check here once instead of in every repository.
 Inputs of the reusable workflow are optional: `dockerfile`, `docker-context`, `pnpm-audit-level`, `shared-ref`, `report-only`, `runner` (JSON `runs-on`, default `["ubuntu-latest"]`).
 
 **Rollout:** stubs start with `report-only: true` (findings are logged, builds stay green). Once a repository's findings are fixed, delete that line so the checks enforce.
+
+## Dependency updates and auto-merge
+
+Every Monday at 04:00 (Europe/Oslo), Dependabot opens **one** pull request per repository with all minor and patch updates (the `weekly-deps` multi-ecosystem group in the templates). Major updates come as separate pull requests.
+
+In a public repository enrolled in auto-merge:
+
+1. `scripts/enroll-repo.sh --apply` (after a dry run) makes the default-branch ruleset require the repository's checks (`required_checks` in swi-maintenance's `repos.yml`) and 1 approval after the last push, and allows auto-merge.
+2. Copy `templates/stubs/dependabot-automerge.yml`: the App approves the grouped pull request and GitHub merges it once the checks pass. A pull request with a major update waits for a human.
+3. Apply the two release-please changes (`templates/stubs/release-please-app-token.md`): release pull requests get CI, and your approval is the only manual step.
+
+Private repositories (GitHub Free) have neither rulesets nor auto-merge: they get the grouped Dependabot configuration and are merged by hand.
 
 ## Principles
 
