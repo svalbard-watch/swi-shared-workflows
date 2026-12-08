@@ -55,7 +55,7 @@ The security workflow scans what a pull request would build; new CVEs keep arriv
 - **Rebuild clean:** the `polar-night-shift` App opens a pull request with one empty `fix(docker)` commit, with auto-merge on. Approve it: the merge makes a release, and the release builds a fresh image.
 - **Rebuild still vulnerable** (a package update or a Debian fix is needed): one issue labelled `image-scan` lists the findings. It is updated daily and closed once a scan is clean.
 
-The repository's release must start from a `fix` commit on `main` (release-please). Set `images` in the stub when the image is not `ghcr.io/<owner>/<repo>:<version>`. Several images (one per Python version) are scanned and reported, but not rebuilt. A run started by hand is a dry run by default.
+The repository's release must start from a `fix` commit on `main` (release-please). Set `images` in the stub when the image is not `ghcr.io/<owner>/<repo>:<version>`. Several images (one per Python version) are scanned and reported, but not rebuilt. A repository whose release workflow runs only on path changes (swi-mapproxy) sets `rebuild-file`: the rebuild pull request then rewrites that file (add it to the release workflow's `paths`) instead of holding an empty commit. A run started by hand is a dry run by default.
 
 ## Principles
 
