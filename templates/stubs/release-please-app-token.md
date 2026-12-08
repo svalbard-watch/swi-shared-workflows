@@ -43,13 +43,24 @@ Add this after the action:
 
 ```yaml
       - name: Enable auto-merge on the release pull request
-        if: steps.release.outputs.pr != ''
+        if: steps.release.outputs.pr
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          PR_NUMBER: ${{ fromJSON(steps.release.outputs.pr).number }}
+          PR_JSON: ${{ steps.release.outputs.pr }}
           REPO: ${{ github.repository }}
-        run: gh pr merge --auto --merge "$PR_NUMBER" --repo "$REPO"
+        run: |
+          PR_NUMBER="$(jq -r '.number // empty' <<<"$PR_JSON")"
+          if [ -z "$PR_NUMBER" ]; then
+            echo "no release pull request in this run"
+            exit 0
+          fi
+          gh pr merge --auto --merge "$PR_NUMBER" --repo "$REPO"
 ```
+
+Don't use `fromJSON(steps.release.outputs.pr)` in the step's `env`. GitHub evaluates a step's
+`env` even when its `if` skips the step. On the run that creates the release, release-please
+opens no pull request, so `fromJSON('')` fails the job, and the publish job that needs it is
+skipped (swi-titiller v0.1.4 lost its image this way).
 
 The merge method must be one the default-branch ruleset allows (`allowed_merge_methods`; the
 current rulesets allow `merge` and `squash`).
