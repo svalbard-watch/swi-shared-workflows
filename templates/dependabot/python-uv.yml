@@ -38,6 +38,15 @@ updates:
     ignore:
       - dependency-name: python
         versions: [">=3.15"]
+    # An image whose runtime stage is swi-cron-base:<version>-py3.X copies the virtual environment
+    # built in its python / astral/uv stages, so their Python must match the -py3.X tag. Use this
+    # ignore list instead of the one above: Python minor versions then move by hand, in one
+    # commit with the cron-base tag (see the README, "Python base images").
+    # ignore:
+    #   - dependency-name: python
+    #     update-types: ["version-update:semver-minor"]
+    #   - dependency-name: astral/uv
+    #     update-types: ["version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: /
