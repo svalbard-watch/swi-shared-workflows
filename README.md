@@ -46,6 +46,8 @@ Private repositories (GitHub Free) have neither rulesets nor auto-merge: they ge
 - the Dockerfile names no Python version outside `FROM` (install into a prefix with `pip install --prefix=/install`, then `COPY --from=builder /install /usr/local`);
 - the test job reads its Python from the Dockerfile's `FROM python:X.Y` line, not a fixed version.
 
+**Images built on swi-cron-base** (metobs-caching, mapcache-seaice, aromearctic-caching, avalanche-caching) are the exception. Their runtime stage is `swi-cron-base:<version>-py3.X`, and the virtual environment built in the `python` / `astral/uv` stages is copied into it, so those stages must keep the Python of the `-py3.X` tag. Dependabot cannot change both together, so these repositories ignore **minor** updates of `python` and `astral/uv` (the commented block in `templates/dependabot/python-uv.yml`). A Python minor version moves by hand, in one commit that changes the builder stages and the cron-base tag. Dependabot still bumps the cron-base version itself, which keeps the `-py3.X` suffix.
+
 ## Daily image rescan
 
 The security workflow scans what a pull request would build; new CVEs keep arriving after a release. In a public repository that publishes an image at each release, copy `templates/stubs/image-rescan.yml`. Every day (04:17 UTC) it scans the latest release image (Trivy, fixable HIGH/CRITICAL). If something is found, `main` is rebuilt from scratch and scanned again:
