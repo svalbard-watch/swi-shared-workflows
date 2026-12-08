@@ -1,0 +1,166 @@
+name: Image rescan (reusable)
+
+# Daily rescan of the repository's latest release image, called by
+# templates/stubs/image-rescan.yml. The security workflow scans what a pull request would build;
+# this one scans what is published, because new CVEs keep arriving after a release.
+#
+#   1. Trivy scans the latest release image(s) (fixable HIGH/CRITICAL, as in security.yml).
+#   2. If it finds something, main is rebuilt from scratch (--pull --no-cache: the Dockerfile's
+#      apt-get upgrade picks up every fix) and scanned again.
+#   3. Rebuild clean: the polar-night-shift App opens a pull request with one empty
+#      "fix(docker)" commit, with auto-merge on. Merging it makes a release with a fresh image.
+#      The App token is needed: a pull request opened with GITHUB_TOKEN gets no CI.
+#   4. Rebuild still vulnerable (or several images): one tracking issue (label image-scan) is
+#      opened or updated; it is closed once a scan is clean.
+#
+# The logic is scripts/image-rescan.sh. It runs in each repository, so public repositories use
+# free Actions minutes.
+
+on:
+  workflow_call:
+    inputs:
+      shared-ref:
+        description: Ref of swi-shared-workflows that holds scripts/ (match the ref the caller uses)
+        type: string
+        default: main
+      images:
+        description: >-
+          Image references to scan, one per line; {version} becomes the latest release tag without
+          a leading v. Default ghcr.io/<owner>/<repo>:{version}.
+        type: string
+        default: ""
+      dockerfile:
+        description: Dockerfile of the rebuild, relative to the repository
+        type: string
+        default: Dockerfile
+      docker-context:
+        description: Build context of the rebuild, relative to the repository
+        type: string
+        default: .
+      dry-run:
+        description: Scan and rebuild, but write no issue and no pull request
+        type: boolean
+        default: false
+      app-client-id:
+        description: Client ID of the polar-night-shift GitHub App (vars.SWI_APP_CLIENT_ID)
+        type: string
+        required: true
+    secrets:
+      app-private-key:
+        description: Private key of the polar-night-shift GitHub App (SWI_APP_PRIVATE_KEY)
+        required: true
+
+permissions: {}
+
+jobs:
+  rescan:
+    name: Rescan the latest release image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read # is a rebuild pull request already open?
+    env:
+      REPO: ${{ github.repository }}
+      IMAGES: ${{ inputs.images }}
+      DOCKERFILE: ${{ inputs.dockerfile }}
+      CONTEXT: ${{ inputs.docker-context }}
+      DRY_RUN: ${{ inputs.dry-run }}
+      SCRIPT: ${{ github.workspace }}/shared/scripts/image-rescan.sh
+    steps:
+      # Two separate folders: the shared scripts must not end up in the image's build context.
+      # A scheduled run checks out the default branch (a run started by hand: the branch chosen).
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: repo
+          persist-credentials: false
+
+      - name: Checkout shared scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: svalbard-watch/swi-shared-workflows
+          ref: ${{ inputs.shared-ref }}
+          path: shared
+          persist-credentials: false
+
+      - name: Find the latest release image
+        working-directory: repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "WORK=$RUNNER_TEMP/image-rescan" >> "$GITHUB_ENV"
+          WORK="$RUNNER_TEMP/image-rescan" bash "$SCRIPT" resolve
+
+      - name: Scan the published image
+        working-directory: repo
+        run: bash "$SCRIPT" scan published
+
+      - name: Decide whether to rebuild
+        id: first
+        working-directory: repo
+        run: echo "outcome=$(bash "$SCRIPT" decide)" >> "$GITHUB_OUTPUT"
+
+      # A failed build leaves no rebuilt image: the issue then lists the published findings,
+      # and the last step fails the run so the broken build is seen.
+      - name: Rebuild from scratch
+        id: build
+        if: steps.first.outputs.outcome == 'not-rebuilt'
+        continue-on-error: true
+        working-directory: repo
+        run: bash "$SCRIPT" build
+
+      - name: Scan the rebuilt image
+        if: steps.build.outcome == 'success'
+        working-directory: repo
+        run: |
+          if docker image inspect image-rescan:rebuilt >/dev/null 2>&1; then
+            bash "$SCRIPT" scan rebuilt
+          fi
+
+      - name: Decide
+        id: final
+        working-directory: repo
+        run: echo "outcome=$(bash "$SCRIPT" decide)" >> "$GITHUB_OUTPUT"
+
+      - name: Update the tracking issue
+        working-directory: repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ steps.final.outputs.outcome }}
+        run: bash "$SCRIPT" issue "$OUTCOME"
+
+      - name: Get an App token for this repository
+        id: app
+        if: steps.final.outputs.outcome == 'rebuild-fixes' && !inputs.dry-run
+        # No owner and no repositories: the token is scoped to this repository only.
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open the rebuild pull request
+        if: steps.final.outputs.outcome == 'rebuild-fixes'
+        working-directory: repo
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+        run: bash "$SCRIPT" pr
+
+      - name: Summary
+        if: always()
+        working-directory: repo
+        env:
+          OUTCOME: ${{ steps.final.outputs.outcome || steps.first.outputs.outcome || 'failed' }}
+        run: |
+          if [ -f "$WORK/images.txt" ]; then
+            bash "$SCRIPT" summary "$OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Fail if the rebuild failed
+        if: steps.build.outcome == 'failure'
+        run: |
+          echo "::error::the rebuild from scratch failed: see the 'Rebuild from scratch' step"
+          exit 1

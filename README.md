@@ -13,6 +13,8 @@ Change a check here once instead of in every repository.
 | `.github/workflows/dependabot-automerge.yml` | Reusable workflow: the `polar-night-shift` App approves Dependabot pull requests whose highest update is minor or patch and enables auto-merge. |
 | `templates/stubs/security.yml` | The ~15 line caller every repository copies unchanged. |
 | `templates/stubs/dependabot-automerge.yml` | Caller of the auto-merge workflow, for repositories enrolled in auto-merge. |
+| `.github/workflows/image-rescan.yml`, `scripts/image-rescan.sh` | Daily rescan of the latest release image; when a rebuild from scratch removes the findings, the App opens an empty `fix(docker)` pull request (a release with a fresh image), otherwise one `image-scan` issue tracks them. |
+| `templates/stubs/image-rescan.yml` | Daily caller of the image rescan, for public repositories that publish an image at each release. |
 | `templates/stubs/release-please-app-token.md`, `release-please.example.yml` | The two changes that give release pull requests CI and auto-merge after approval. |
 | `templates/dependabot/` | `dependabot.yml` templates per stack (Dependabot has no org-level config): one grouped pull request a week. |
 | `templates/rulesets/default-branch.json` | Default-branch ruleset for repositories without one. |
@@ -43,6 +45,15 @@ Private repositories (GitHub Free) have neither rulesets nor auto-merge: they ge
 **Python base images** stay one version behind the latest release: the `python-uv` and `docker-only` templates ignore `python` images from the newest version on (`>=3.15` today). Dependabot counts 3.13 → 3.14 as a minor update, so it lands in the weekly group and merges automatically once the checks pass. When a new Python is released (each October), raise the bound in every repository's `dependabot.yml`. Before enrolling a repository, check that a Python bump is really tested (swi-titiller is the reference):
 - the Dockerfile names no Python version outside `FROM` (install into a prefix with `pip install --prefix=/install`, then `COPY --from=builder /install /usr/local`);
 - the test job reads its Python from the Dockerfile's `FROM python:X.Y` line, not a fixed version.
+
+## Daily image rescan
+
+The security workflow scans what a pull request would build; new CVEs keep arriving after a release. In a public repository that publishes an image at each release, copy `templates/stubs/image-rescan.yml`. Every day (04:17 UTC) it scans the latest release image (Trivy, fixable HIGH/CRITICAL). If something is found, `main` is rebuilt from scratch and scanned again:
+
+- **Rebuild clean:** the `polar-night-shift` App opens a pull request with one empty `fix(docker)` commit, with auto-merge on. Approve it: the merge makes a release, and the release builds a fresh image.
+- **Rebuild still vulnerable** (a package update or a Debian fix is needed): one issue labelled `image-scan` lists the findings. It is updated daily and closed once a scan is clean.
+
+The repository's release must start from a `fix` commit on `main` (release-please). Set `images` in the stub when the image is not `ghcr.io/<owner>/<repo>:<version>`. Several images (one per Python version) are scanned and reported, but not rebuilt. A run started by hand is a dry run by default.
 
 ## Principles
 
