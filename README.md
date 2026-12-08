@@ -40,6 +40,10 @@ In a public repository enrolled in auto-merge:
 
 Private repositories (GitHub Free) have neither rulesets nor auto-merge: they get the grouped Dependabot configuration and are merged by hand.
 
+**Python base images** stay one version behind the latest release: the `python-uv` and `docker-only` templates ignore `python` images from the newest version on (`>=3.15` today). Dependabot counts 3.13 → 3.14 as a minor update, so it lands in the weekly group and merges automatically once the checks pass. When a new Python is released (each October), raise the bound in every repository's `dependabot.yml`. Before enrolling a repository, check that a Python bump is really tested (swi-titiller is the reference):
+- the Dockerfile names no Python version outside `FROM` (install into a prefix with `pip install --prefix=/install`, then `COPY --from=builder /install /usr/local`);
+- the test job reads its Python from the Dockerfile's `FROM python:X.Y` line, not a fixed version.
+
 ## Principles
 
 - No third-party services: GitHub Actions, Dependabot, and open-source CLIs run inside the job.
