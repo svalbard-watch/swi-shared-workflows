@@ -37,6 +37,12 @@ on:
         description: Build context of the rebuild, relative to the repository
         type: string
         default: .
+      rebuild-file:
+        description: >-
+          File the rebuild pull request rewrites instead of making an empty commit, for a release
+          workflow that runs only on path changes (add the file to its paths). Default: empty commit.
+        type: string
+        default: ""
       dry-run:
         description: Scan and rebuild, but write no issue and no pull request
         type: boolean
@@ -147,6 +153,7 @@ jobs:
         working-directory: repo
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          REBUILD_FILE: ${{ inputs.rebuild-file }}
         run: bash "$SCRIPT" pr
 
       - name: Summary

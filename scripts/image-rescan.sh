@@ -7,14 +7,17 @@
 #   build          rebuild main from scratch (--pull --no-cache), so apt picks up every fix
 #   decide         clean | rebuild-fixes | not-fixed | not-rebuilt
 #   issue OUTCOME  open, update or close the one tracking issue (label image-scan)
-#   pr             open the empty "fix(docker)" pull request that triggers a release
+#   pr             open the "fix(docker)" pull request that triggers a release: one empty
+#                  commit, or one commit that rewrites REBUILD_FILE when it is set
 #   summary OUTCOME  markdown for the job summary
 #
 # Configuration comes from the environment: REPO (owner/name), IMAGES (one reference per
 # line, {version} is replaced by the release tag without a leading v), DOCKERFILE, CONTEXT,
 # WORK (scratch directory), DRY_RUN (true: no issue or pull request is written),
-# DEFAULT_BRANCH. gh takes GH_TOKEN: GITHUB_TOKEN for issues, the App token for the pull
-# request (pull requests opened with GITHUB_TOKEN get no CI).
+# DEFAULT_BRANCH, REBUILD_FILE (path in the repository; for a release workflow that runs only
+# on path changes, the rebuild commit rewrites this file instead of being empty).
+# gh takes GH_TOKEN: GITHUB_TOKEN for issues, the App token for the pull request (pull requests
+# opened with GITHUB_TOKEN get no CI).
 set -euo pipefail
 
 : "${REPO:?REPO=owner/name is required}"
@@ -34,6 +37,7 @@ else
   DEFAULT_BRANCH=main
 fi
 DOCKERFILE="${DOCKERFILE:-Dockerfile}"
+REBUILD_FILE="${REBUILD_FILE:-}"
 CONTEXT="${CONTEXT:-.}"
 TRIVY_IMAGE="${TRIVY_IMAGE:-ghcr.io/aquasecurity/trivy:0.75.0}"
 DOCKER_SOCK="${DOCKER_SOCK:-/var/run/docker.sock}"
@@ -191,11 +195,15 @@ cmd_issue() {
 }
 
 cmd_pr() {
-  local existing head tree commit message body
+  local existing head tree commit message body what
   existing="$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
   if [ -n "$existing" ]; then
     echo "pull request #$existing is already open"
     return 0
+  fi
+  what="This empty commit triggers a release, whose image is built fresh."
+  if [ -n "$REBUILD_FILE" ]; then
+    what="This commit rewrites $REBUILD_FILE, which triggers a release whose image is built fresh."
   fi
   message="$WORK/commit.txt"
   {
@@ -203,14 +211,18 @@ cmd_pr() {
     echo
     echo "The latest release image ($(cat "$WORK/release.txt")) has $(count published) fixable HIGH/CRITICAL"
     echo "vulnerabilities, and a rebuild of $DEFAULT_BRANCH from scratch has none: the fixes are in"
-    echo "newer OS packages. This empty commit triggers a release, whose image is built fresh."
+    echo "newer OS packages. $what"
     echo
     jq -r '.[0:30][] | "- \(.id) \(.pkg) \(.installed) -> \(.fixed)"' "$WORK/published.json"
   } > "$message"
   body="$WORK/pr.md"
   {
     echo "The daily image scan found fixable vulnerabilities in the latest release image, and a rebuild of \`$DEFAULT_BRANCH\` from scratch removes all of them."
-    echo "This pull request holds one **empty** \`fix(docker)\` commit: merging it makes a new release, and the release builds a fresh image."
+    if [ -n "$REBUILD_FILE" ]; then
+      echo "This pull request holds one \`fix(docker)\` commit that only rewrites \`$REBUILD_FILE\` (the release workflow runs on changes to it): merging it makes a new release, and the release builds a fresh image."
+    else
+      echo "This pull request holds one **empty** \`fix(docker)\` commit: merging it makes a new release, and the release builds a fresh image."
+    fi
     echo
     echo "Release scanned: \`$(cat "$WORK/release.txt")\`"
     echo
@@ -225,6 +237,10 @@ cmd_pr() {
   fi
   head="$(gh api "repos/$REPO/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)"
   tree="$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha)"
+  if [ -n "$REBUILD_FILE" ]; then
+    rebuild_tree_request "$tree" > "$WORK/tree.json"
+    tree="$(gh api --method POST "repos/$REPO/git/trees" --input "$WORK/tree.json" --jq .sha)"
+  fi
   commit="$(gh api --method POST "repos/$REPO/git/commits" -F "message=@$message" -f "tree=$tree" \
     -f "parents[]=$head" --jq .sha)"
   if gh api "repos/$REPO/git/ref/heads/$BRANCH" >/dev/null 2>&1; then
@@ -236,6 +252,16 @@ cmd_pr() {
     --body-file "$body"
   # A merge commit keeps the fix(docker) commit for release-please, whatever the PR title.
   gh pr merge "$BRANCH" --repo "$REPO" --auto --merge || echo "auto-merge not enabled (repository setting?)"
+}
+
+# The git/trees request that rewrites REBUILD_FILE on top of tree $1.
+rebuild_tree_request() {
+  local content
+  content="$(printf '%s\n%s rebuild of release %s for OS security fixes\n' \
+    '# Rewritten by the daily image rescan (swi-shared-workflows) to trigger a release.' \
+    "$(date -u +%Y-%m-%d)" "$(cat "$WORK/release.txt")")"
+  jq -n --arg base "$1" --arg path "$REBUILD_FILE" --arg content "$content" \
+    '{base_tree: $base, tree: [{path: $path, mode: "100644", type: "blob", content: ($content + "\n")}]}'
 }
 
 cmd_summary() {
@@ -264,6 +290,7 @@ case "${1:-}" in
   decide) cmd_decide ;;
   issue) cmd_issue "${2:?issue needs an outcome}" ;;
   pr) cmd_pr ;;
+  rebuild-tree) rebuild_tree_request "${2:?rebuild-tree needs a tree sha}" ;;
   summary) cmd_summary "${2:?summary needs an outcome}" ;;
   *) sed -n '2,20p' "$0" >&2; exit 2 ;;
 esac

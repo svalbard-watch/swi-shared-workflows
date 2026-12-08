@@ -9,6 +9,8 @@ name: Image rescan
 #
 # Set `images` when the release image is not ghcr.io/<owner>/<repo>:<version>, e.g. one image
 # per Python version: "ghcr.io/svalbard-watch/swi-cron-base:{version}-py3.13".
+# Set `rebuild-file` when the release workflow runs only on path changes (swi-mapproxy): the
+# rebuild pull request then rewrites that file instead of holding an empty commit.
 # A run started by hand is a dry run unless you untick it; `images` there overrides the
 # default once, for example to test the rebuild on an older, vulnerable release.
 
