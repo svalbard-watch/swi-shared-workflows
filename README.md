@@ -52,7 +52,7 @@ Private repositories (GitHub Free) have neither rulesets nor auto-merge: they ge
 
 The security workflow scans what a pull request would build; new CVEs keep arriving after a release. In a public repository that publishes an image at each release, copy `templates/stubs/image-rescan.yml`. Every day (04:17 UTC) it scans the latest release image (Trivy, fixable HIGH/CRITICAL). If something is found, `main` is rebuilt from scratch and scanned again:
 
-- **Rebuild clean:** the `polar-night-shift` App opens a pull request with one empty `fix(docker)` commit, with auto-merge on. Approve it: the merge makes a release, and the release builds a fresh image.
+- **Rebuild clean:** the `polar-night-shift` App opens a pull request with one empty `fix(docker)` commit, with auto-merge on. It needs one approval from a person (the App wrote it, so its own approval does not count; the daily digest lists it under "waiting for review"). Then the merge makes a release, and the release builds a fresh image.
 - **Rebuild still vulnerable** (a package update or a Debian fix is needed): one issue labelled `image-scan` lists the findings. It is updated daily and closed once a scan is clean.
 
 The repository's release must start from a `fix` commit on `main` (release-please). Set `images` in the stub when the image is not `ghcr.io/<owner>/<repo>:<version>`. Several images (one per Python version) are scanned and reported, but not rebuilt. A repository whose release workflow runs only on path changes (swi-mapproxy) sets `rebuild-file`: the rebuild pull request then rewrites that file (add it to the release workflow's `paths`) instead of holding an empty commit. A run started by hand is a dry run by default.
