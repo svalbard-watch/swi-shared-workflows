@@ -230,6 +230,7 @@ cmd_pr() {
     table "$WORK/published.json"
     echo
     echo "Opened by the image-rescan workflow (swi-shared-workflows). Auto-merge is on: approve it and it merges once the checks pass."
+    echo "It needs one approval from a person: the App wrote this pull request, so its own approval does not count."
   } > "$body"
   if [ "$DRY_RUN" = true ]; then
     echo "dry run: would open \"$PR_TITLE\" from $BRANCH"
