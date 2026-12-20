@@ -15,7 +15,9 @@
 # line, {version} is replaced by the release tag without a leading v), DOCKERFILE, CONTEXT,
 # WORK (scratch directory), DRY_RUN (true: no issue or pull request is written),
 # DEFAULT_BRANCH, REBUILD_FILE (path in the repository; for a release workflow that runs only
-# on path changes, the rebuild commit rewrites this file instead of being empty).
+# on path changes, the rebuild commit rewrites this file instead of being empty),
+# REBUILD_SEVERAL (true: with several images, rebuild the Dockerfile once with its default
+# build arguments and compare that one image; false: several images are scanned, not rebuilt).
 # gh takes GH_TOKEN: GITHUB_TOKEN for issues, the App token for the pull request (pull requests
 # opened with GITHUB_TOKEN get no CI).
 set -euo pipefail
@@ -114,8 +116,13 @@ cmd_scan() {
 
 cmd_build() {
   if [ "$(wc -l < "$WORK/images.txt")" -ne 1 ]; then
-    echo "several images: no rebuild (each needs its own build arguments)"
-    return 0
+    if [ "${REBUILD_SEVERAL:-false}" != true ]; then
+      echo "several images: no rebuild (each needs its own build arguments)"
+      return 0
+    fi
+    # The images differ in a build argument (a Python version), not in the packages the rebuild
+    # refreshes, so one build with the defaults stands for all of them.
+    echo "several images: rebuilding once with the Dockerfile's default build arguments"
   fi
   docker build --pull --no-cache -f "$DOCKERFILE" -t "$REBUILT_TAG" "$CONTEXT"
 }
