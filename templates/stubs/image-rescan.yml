@@ -11,6 +11,9 @@ name: Image rescan
 # per Python version: "ghcr.io/svalbard-watch/swi-cron-base:{version}-py3.13".
 # Set `rebuild-file` when the release workflow runs only on path changes (swi-mapproxy): the
 # rebuild pull request then rewrites that file instead of holding an empty commit.
+# Set `rebuild-several-images: true` when the images differ only in a build argument (one per
+# Python version): the Dockerfile is rebuilt once with its defaults and the pull request opens
+# when that removes the findings. Without it several images are scanned and reported, not rebuilt.
 # A run started by hand is a dry run unless you untick it; `images` there overrides the
 # default once, for example to test the rebuild on an older, vulnerable release.
 
@@ -41,6 +44,7 @@ jobs:
       shared-ref: main
       dry-run: ${{ inputs.dry-run == true }}
       images: ${{ inputs.images }}
+      # rebuild-several-images: true # see the comment at the top
       app-client-id: ${{ vars.SWI_APP_CLIENT_ID }}
     secrets:
       app-private-key: ${{ secrets.SWI_APP_PRIVATE_KEY }}

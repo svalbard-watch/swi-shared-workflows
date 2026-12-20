@@ -43,6 +43,13 @@ on:
           workflow that runs only on path changes (add the file to its paths). Default: empty commit.
         type: string
         default: ""
+      rebuild-several-images:
+        description: >-
+          With several images, rebuild the Dockerfile once with its default build arguments
+          and open the rebuild pull request when that removes the findings. For images that
+          differ only in a build argument (swi-cron-base: one per Python version).
+        type: boolean
+        default: false
       dry-run:
         description: Scan and rebuild, but write no issue and no pull request
         type: boolean
@@ -73,6 +80,7 @@ jobs:
       DOCKERFILE: ${{ inputs.dockerfile }}
       CONTEXT: ${{ inputs.docker-context }}
       DRY_RUN: ${{ inputs.dry-run }}
+      REBUILD_SEVERAL: ${{ inputs.rebuild-several-images }}
       SCRIPT: ${{ github.workspace }}/shared/scripts/image-rescan.sh
     steps:
       # Two separate folders: the shared scripts must not end up in the image's build context.
