@@ -104,16 +104,38 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/audit"
           "$RUNNER_TEMP/audit/bin/pip" install --quiet uv==0.13.0 pip-audit==2.10.1
 
+      # Reviewed findings without a fixed release, one per line: ID, last day it is accepted
+      # (then the audit fails again), reason. Remove a line once a fixed release is out.
+      - name: Read the accepted findings
+        if: steps.detect.outputs.uv == 'true' || steps.detect.outputs.pip == 'true'
+        run: |
+          accepted="$RUNNER_TEMP/audit-accepted.txt"
+          : > "$accepted"
+          today="$(date -u +%F)"
+          while read -r id until reason; do
+            [ -n "$id" ] || continue
+            if [[ "$today" > "$until" ]]; then
+              echo "::warning::$id was accepted until $until: no longer ignored"
+            else
+              echo "::notice::$id is ignored until $until: $reason"
+              printf -- '--ignore-vuln\n%s\n' "$id" >> "$accepted"
+            fi
+          done <<'ACCEPTED'
+          CVE-2026-137940 2027-01-31 pillow, no fixed release yet; only integer division in ImageMath is affected, and no SWI service or library it installs uses that (MapProxy only multiplies)
+          ACCEPTED
+
       - name: Audit locked dependencies (uv)
         if: steps.detect.outputs.uv == 'true'
         run: |
           "$RUNNER_TEMP/audit/bin/uv" export --frozen --no-dev --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
-          "$RUNNER_TEMP/audit/bin/pip-audit" -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip
+          mapfile -t accepted < "$RUNNER_TEMP/audit-accepted.txt"
+          "$RUNNER_TEMP/audit/bin/pip-audit" -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip "${accepted[@]}"
 
       - name: Audit requirements.txt (pip)
         if: steps.detect.outputs.pip == 'true' && steps.detect.outputs.uv != 'true'
         run: |
-          "$RUNNER_TEMP/audit/bin/pip-audit" -r requirements.txt
+          mapfile -t accepted < "$RUNNER_TEMP/audit-accepted.txt"
+          "$RUNNER_TEMP/audit/bin/pip-audit" -r requirements.txt "${accepted[@]}"
 
   image-scan:
     name: Image scan
