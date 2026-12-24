@@ -31,4 +31,13 @@ jobs:
         run: python3 -m unittest discover -s tests -v
 
       - name: Shellcheck
-        run: shellcheck scripts/*.sh
+        run: shellcheck scripts/*.sh actions/*/*.sh
+
+      # The security workflow lints .github/workflows only. These are used by every repository.
+      - name: Lint the actions and the stubs
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color \
+            templates/stubs/dependabot-automerge.yml templates/stubs/image-rescan.yml templates/stubs/security.yml
+          docker run --rm -v "$PWD:/repo" -w /repo ghcr.io/zizmorcore/zizmor:1.30.1 \
+            --offline --min-severity medium --format plain --config config/zizmor.yml \
+            actions templates/stubs/dependabot-automerge.yml templates/stubs/image-rescan.yml

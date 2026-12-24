@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Daily rescan of a repository's latest release image (used by .github/workflows/image-rescan.yml).
+# Daily rescan of a repository's latest release image (used by actions/image-rescan and
+# actions/image-rescan-pr, and by .github/workflows/image-rescan.yml until every repository moved).
 #
 #   resolve        latest release -> the image references to scan ($WORK/images.txt)
 #   scan LABEL     trivy on those images (published) or on the rebuilt image (rebuilt)

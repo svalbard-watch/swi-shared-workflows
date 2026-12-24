@@ -1,0 +1,35 @@
+name: Image rescan pull request
+description: >-
+  Open the fix(docker) pull request that makes a release with a fresh image. Run it after
+  actions/image-rescan, in the same job, when its outcome is rebuild-fixes.
+
+# The App token is needed: a pull request opened with GITHUB_TOKEN gets no CI. The calling job
+# makes it for its own repository and passes only that token, not the App's private key.
+
+inputs:
+  token:
+    description: >-
+      App token for this repository, with contents and pull-requests write. In a dry run, the
+      job's own token is enough.
+    required: true
+  rebuild-file:
+    description: >-
+      File the pull request rewrites instead of making an empty commit, for a release workflow that
+      runs only on path changes (add the file to its paths). Default: empty commit.
+    default: ""
+  dry-run:
+    description: Only say what would be opened
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Open the rebuild pull request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        REBUILD_FILE: ${{ inputs.rebuild-file }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        WORK: ${{ runner.temp }}/image-rescan
+      run: bash "$GITHUB_ACTION_PATH/../../scripts/image-rescan.sh" pr

@@ -1,0 +1,130 @@
+name: Image rescan
+description: >-
+  Scan the repository's latest release image; when it has fixable findings, rebuild from scratch
+  and scan again. Keeps one tracking issue for what a rebuild does not fix.
+
+# Used by templates/stubs/image-rescan.yml, together with actions/image-rescan-pr:
+#
+#   1. Trivy scans the latest release image(s) (fixable HIGH/CRITICAL, as in security.yml).
+#   2. If it finds something, main is rebuilt from scratch (--pull --no-cache: the Dockerfile's
+#      apt-get upgrade picks up every fix) and scanned again.
+#   3. Rebuild clean: `outcome` is rebuild-fixes. The calling job then makes the App token and runs
+#      actions/image-rescan-pr. The token does not exist yet while the image is being built.
+#   4. Rebuild still vulnerable (or several images): one tracking issue (label image-scan) is
+#      opened or updated; it is closed once a scan is clean.
+#
+# The calling job needs contents: read, issues: write and pull-requests: read.
+# The logic is scripts/image-rescan.sh, which comes with this action.
+
+inputs:
+  images:
+    description: >-
+      Image references to scan, one per line; {version} becomes the latest release tag without
+      a leading v. Default ghcr.io/<owner>/<repo>:{version}.
+    default: ""
+  dockerfile:
+    description: Dockerfile of the rebuild, relative to the repository
+    default: Dockerfile
+  docker-context:
+    description: Build context of the rebuild, relative to the repository
+    default: .
+  rebuild-several-images:
+    description: >-
+      With several images, rebuild the Dockerfile once with its default build arguments and compare
+      that one. For images that differ only in a build argument (swi-cron-base: one per Python
+      version).
+    default: "false"
+  dry-run:
+    description: Scan and rebuild, but write no issue
+    default: "false"
+
+outputs:
+  outcome:
+    description: clean, rebuild-fixes, not-fixed or not-rebuilt
+    value: ${{ steps.final.outputs.outcome }}
+
+runs:
+  using: composite
+  steps:
+    # A scheduled run checks out the default branch (a run started by hand: the branch chosen).
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        path: repo
+        persist-credentials: false
+
+    - name: Find the latest release image, scan it
+      id: first
+      shell: bash
+      working-directory: repo
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        IMAGES: ${{ inputs.images }}
+        WORK: ${{ runner.temp }}/image-rescan
+      run: |
+        script="$GITHUB_ACTION_PATH/../../scripts/image-rescan.sh"
+        bash "$script" resolve
+        bash "$script" scan published
+        echo "outcome=$(bash "$script" decide)" >> "$GITHUB_OUTPUT"
+
+    # A failed build leaves no rebuilt image: the issue then lists the published findings,
+    # and the last step fails the run so the broken build is seen.
+    - name: Rebuild from scratch
+      id: build
+      if: steps.first.outputs.outcome == 'not-rebuilt'
+      continue-on-error: true
+      shell: bash
+      working-directory: repo
+      env:
+        REPO: ${{ github.repository }}
+        DOCKERFILE: ${{ inputs.dockerfile }}
+        CONTEXT: ${{ inputs.docker-context }}
+        REBUILD_SEVERAL: ${{ inputs.rebuild-several-images }}
+        WORK: ${{ runner.temp }}/image-rescan
+      run: bash "$GITHUB_ACTION_PATH/../../scripts/image-rescan.sh" build
+
+    - name: Scan the rebuilt image, decide
+      id: final
+      shell: bash
+      working-directory: repo
+      env:
+        REPO: ${{ github.repository }}
+        BUILD: ${{ steps.build.outcome }}
+        WORK: ${{ runner.temp }}/image-rescan
+      run: |
+        script="$GITHUB_ACTION_PATH/../../scripts/image-rescan.sh"
+        if [ "$BUILD" = success ] && docker image inspect image-rescan:rebuilt >/dev/null 2>&1; then
+          bash "$script" scan rebuilt
+        fi
+        echo "outcome=$(bash "$script" decide)" >> "$GITHUB_OUTPUT"
+
+    - name: Update the tracking issue
+      shell: bash
+      working-directory: repo
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        OUTCOME: ${{ steps.final.outputs.outcome }}
+        WORK: ${{ runner.temp }}/image-rescan
+      run: bash "$GITHUB_ACTION_PATH/../../scripts/image-rescan.sh" issue "$OUTCOME"
+
+    - name: Summary
+      if: always()
+      shell: bash
+      env:
+        REPO: ${{ github.repository }}
+        OUTCOME: ${{ steps.final.outputs.outcome || steps.first.outputs.outcome || 'failed' }}
+        WORK: ${{ runner.temp }}/image-rescan
+      run: |
+        if [ -f "$WORK/images.txt" ]; then
+          bash "$GITHUB_ACTION_PATH/../../scripts/image-rescan.sh" summary "$OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Fail if the rebuild failed
+      if: steps.build.outcome == 'failure'
+      shell: bash
+      run: |
+        echo "::error::the rebuild from scratch failed: see the 'Rebuild from scratch' step"
+        exit 1
