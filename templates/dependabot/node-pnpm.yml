@@ -25,13 +25,20 @@ updates:
     directory: /
     patterns: ["*"]
     multi-ecosystem-group: weekly-deps
+    # Take a release once it has been out for 5 days. Security updates do not wait.
+    cooldown:
+      default-days: 5
 
   - package-ecosystem: docker
     directory: /
     patterns: ["*"]
     multi-ecosystem-group: weekly-deps
+    cooldown:
+      default-days: 5
 
   - package-ecosystem: github-actions
     directory: /
     patterns: ["*"]
     multi-ecosystem-group: weekly-deps
+    cooldown:
+      default-days: 5
