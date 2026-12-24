@@ -9,12 +9,13 @@ Change a check here once instead of in every repository.
 |---|---|
 | `.github/workflows/security.yml` | Reusable workflow: secret scan (gitleaks, full history), dependency audit (`pnpm audit`, `pip-audit` on `uv.lock`/`requirements.txt`), image build + Trivy scan, workflow lint (actionlint, zizmor). Each part skips itself when the repo has nothing to check. |
 | `.github/workflows/ci.yml` | This repository runs the same workflow on itself. |
+| `.github/workflows/dependabot-automerge.yml`, `image-rescan.yml` | The earlier reusable workflows of the two actions below. They stay until every repository uses the new stubs. |
 | `config/gitleaks.toml` | Shared gitleaks rules and the short list of reviewed allowances. |
-| `.github/workflows/dependabot-automerge.yml` | Reusable workflow: the `polar-night-shift` App approves Dependabot pull requests whose highest update is minor or patch and enables auto-merge. |
+| `actions/dependabot-automerge` | Composite action: the `polar-night-shift` App approves Dependabot pull requests whose highest update is minor or patch and enables auto-merge. |
 | `templates/stubs/security.yml` | The ~15 line caller every repository copies unchanged. |
-| `templates/stubs/dependabot-automerge.yml` | Caller of the auto-merge workflow, for repositories enrolled in auto-merge. |
-| `.github/workflows/image-rescan.yml`, `scripts/image-rescan.sh` | Daily rescan of the latest release image; when a rebuild from scratch removes the findings, the App opens an empty `fix(docker)` pull request (a release with a fresh image), otherwise one `image-scan` issue tracks them. |
-| `templates/stubs/image-rescan.yml` | Daily caller of the image rescan, for public repositories that publish an image at each release. |
+| `templates/stubs/dependabot-automerge.yml` | Workflow that makes the App token and runs the auto-merge action, for repositories enrolled in auto-merge. |
+| `actions/image-rescan`, `actions/image-rescan-pr`, `scripts/image-rescan.sh` | Composite actions: daily rescan of the latest release image; when a rebuild from scratch removes the findings, the App opens an empty `fix(docker)` pull request (a release with a fresh image), otherwise one `image-scan` issue tracks them. |
+| `templates/stubs/image-rescan.yml` | Daily workflow that runs the image rescan and makes the App token when a pull request is needed, for public repositories that publish an image at each release. |
 | `templates/stubs/release-please-app-token.md`, `release-please.example.yml` | The two changes that give release pull requests CI and auto-merge after approval. |
 | `templates/dependabot/` | `dependabot.yml` templates per stack (Dependabot has no org-level config): one grouped pull request a week. |
 | `templates/rulesets/default-branch.json` | Default-branch ruleset for repositories without one. |
@@ -56,6 +57,12 @@ The security workflow scans what a pull request would build; new CVEs keep arriv
 - **Rebuild still vulnerable** (a package update or a Debian fix is needed): one issue labelled `image-scan` lists the findings. It is updated daily and closed once a scan is clean.
 
 The repository's release must start from a `fix` commit on `main` (release-please). Set `images` in the stub when the image is not `ghcr.io/<owner>/<repo>:<version>`. Several images (one per Python version) are scanned and reported, but not rebuilt, unless the stub sets `rebuild-several-images: true`: the Dockerfile is then rebuilt once with its default build arguments (right when the images differ only in a build argument) and the pull request opens as usual. A repository whose release workflow runs only on path changes (swi-mapproxy) sets `rebuild-file`: the rebuild pull request then rewrites that file (add it to the release workflow's `paths`) instead of holding an empty commit. A run started by hand is a dry run by default.
+
+## The App token
+
+Each repository makes its own token of the `polar-night-shift` App, in the job of its stub (`actions/create-github-app-token`): for that repository only, with `contents` and `pull-requests` write, valid for one hour at most. The shared actions receive the token, never the App's private key. The actions are referenced at `@main`, so a change of the logic needs no change in the repositories.
+
+**Moving a repository to the new stubs:** replace `.github/workflows/dependabot-automerge.yml` and, where it exists, `image-rescan.yml` with the files in `templates/stubs/`. Keep the repository's own `images`, `rebuild-several-images` (step "Scan, rebuild, compare") and `rebuild-file` (step "Open the rebuild pull request"). Then start *Image rescan* by hand once (a dry run). A required check named after the old job changes its name: `automerge / Approve and auto-merge minor and patch updates` becomes `Approve and auto-merge minor and patch updates`.
 
 ## Principles
 
