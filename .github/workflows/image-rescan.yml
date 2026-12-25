@@ -1,7 +1,7 @@
 name: Image rescan (reusable)
 
 # Daily rescan of the repository's latest release image, called by
-# templates/stubs/image-rescan.yml. The security workflow scans what a pull request would build;
+# the repositories that publish one. The security workflow scans what a pull request would build;
 # this one scans what is published, because new CVEs keep arriving after a release.
 #
 #   1. Trivy scans the latest release image(s) (fixable HIGH/CRITICAL, as in security.yml).
@@ -15,6 +15,9 @@ name: Image rescan (reusable)
 #
 # The logic is scripts/image-rescan.sh. It runs in each repository, so public repositories use
 # free Actions minutes.
+#
+# Being replaced: the stub now makes the App token itself and calls actions/image-rescan (and image-rescan-pr). This file stays
+# until no repository calls it any more. Until then, change the logic in both places.
 
 on:
   workflow_call:

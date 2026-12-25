@@ -1,7 +1,6 @@
 name: Dependabot auto-merge
 
-# Reusable workflow, called by templates/stubs/dependabot-automerge.yml on Dependabot pull
-# requests. When the highest update in the pull request is a minor or patch version, the
+# Reusable workflow, called on Dependabot pull requests. When the highest update in the pull request is a minor or patch version, the
 # polar-night-shift GitHub App approves it and enables auto-merge: GitHub then merges it once
 # every check the default-branch ruleset requires has passed. Major updates (or a grouped pull
 # request that contains one) are left for a human.
@@ -11,6 +10,9 @@ name: Dependabot auto-merge
 #
 # A pull request opened by Dependabot only sees Dependabot secrets: SWI_APP_PRIVATE_KEY must be
 # stored as an organisation Dependabot secret too (docs/runbooks/app-setup.md in swi-maintenance).
+#
+# Being replaced: the stub now makes the App token itself and calls actions/dependabot-automerge. This file stays
+# until no repository calls it any more. Until then, change the logic in both places.
 
 on:
   workflow_call:

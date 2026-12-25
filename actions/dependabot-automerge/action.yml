@@ -1,0 +1,48 @@
+name: Dependabot auto-merge
+description: >-
+  Approve a Dependabot pull request whose highest update is a minor or patch version, and enable
+  auto-merge. Major updates are left for a person.
+
+# Used by templates/stubs/dependabot-automerge.yml. The calling job makes the token of the
+# polar-night-shift App for its own repository and passes only that token, not the App's
+# private key.
+#
+# GitHub merges the pull request once every check the default-branch ruleset requires has passed.
+# The merge is made with the App token, not GITHUB_TOKEN, so it triggers the push workflows of the
+# default branch (release-please updates its release pull request).
+
+inputs:
+  token:
+    description: App token for this repository, with contents and pull-requests write.
+    required: true
+  merge-method:
+    description: squash, merge or rebase; must be allowed by the repository's ruleset.
+    default: squash
+
+runs:
+  using: composite
+  steps:
+    # The stub's job has the same condition; a caller that drops it must still not merge.
+    - name: Check that Dependabot opened the pull request
+      shell: bash
+      env:
+        AUTHOR: ${{ github.event.pull_request.user.login }}
+      run: |
+        if [ "$AUTHOR" != "dependabot[bot]" ]; then
+          echo "::error::this action only merges Dependabot pull requests, not one by '$AUTHOR'"
+          exit 1
+        fi
+
+    - name: Read the Dependabot metadata
+      id: metadata
+      uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+    - name: Decide, then approve and enable auto-merge
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        MERGE_METHOD: ${{ inputs.merge-method }}
+        PR_URL: ${{ github.event.pull_request.html_url }}
+        UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+        DEPENDENCIES: ${{ steps.metadata.outputs.dependency-names }}
+      run: bash "$GITHUB_ACTION_PATH/automerge.sh"
