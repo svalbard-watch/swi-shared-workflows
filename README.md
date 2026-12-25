@@ -32,7 +32,7 @@ Inputs of the reusable workflow are optional: `dockerfile`, `docker-context`, `p
 
 ## Dependency updates and auto-merge
 
-Every Monday at 04:00 (Europe/Oslo), Dependabot opens **one** pull request per repository with all minor and patch updates (the `weekly-deps` multi-ecosystem group in the templates). Major updates come as separate pull requests.
+Every Monday at 04:00 (Europe/Oslo), Dependabot opens **one** pull request per repository with all minor and patch updates (the `weekly-deps` multi-ecosystem group in the templates). Major updates come as separate pull requests. A release is only taken once it has been out for 5 days (`cooldown`), because minor and patch updates merge without a person reading them. Security updates do not wait.
 
 In a public repository enrolled in auto-merge:
 
